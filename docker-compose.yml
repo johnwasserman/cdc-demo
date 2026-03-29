@@ -1,0 +1,69 @@
+services:
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # db-init — one-shot container that creates the `shipper` database on RDS
+  #           if it doesn't already exist, then exits.
+  # ─────────────────────────────────────────────────────────────────────────────
+  db-init:
+    image: postgres:16-alpine
+    restart: "no"
+    env_file: .env
+    environment:
+      PGHOST: ${PG_HOST}
+      PGPORT: ${PG_PORT}
+      PGUSER: ${PG_USER}
+      PGPASSWORD: ${PG_PASSWORD}
+    volumes:
+      - ./init.sql:/init.sql:ro
+    command: >
+      sh -c "
+        until psql -d postgres -c 'SELECT 1' > /dev/null 2>&1; do
+          echo 'Waiting for RDS...'; sleep 5;
+        done;
+        psql -d postgres -c 'CREATE DATABASE shipper;' 2>/dev/null || true;
+        psql -d shipper -f /init.sql;
+        echo 'Shipper schema ready.'
+      "
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # shadowtraffic — continuous data generator
+  #
+  # Stages:
+  #   1. Seeds 500 retailers (fast, one-time, idempotent on restart)
+  #   2. Continuously generates:
+  #        customers  ~1 000 / day
+  #        packages   ~1 000 / day
+  #        orders     ~1 000 / day, updating status in real-time through:
+  #                   label_created → package_collected → in_transit
+  #                   → out_for_delivery → delivered
+  # ─────────────────────────────────────────────────────────────────────────────
+  shadowtraffic:
+    image: shadowtraffic/shadowtraffic:latest
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    env_file:
+      - license.env
+      - .env
+    volumes:
+      - ./shipper.json:/etc/shadowtraffic/shipper.json:ro
+    command: ["--config", "/etc/shadowtraffic/shipper.json"]
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # trimmer — rolling 72-hour retention sidecar
+  #
+  # Runs every 6 hours. Deletes orders, customers, and packages older than
+  # 72 hours so the dataset stays fresh and storage never grows unbounded.
+  # Retailers (fixed 500-row seed) are never trimmed.
+  # ─────────────────────────────────────────────────────────────────────────────
+  trimmer:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    env_file: .env
+    volumes:
+      - ./trim.sh:/trim.sh:ro
+    entrypoint: ["/bin/sh", "/trim.sh"]

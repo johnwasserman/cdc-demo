@@ -1,0 +1,33 @@
+{
+  "name": "shipper-postgres-cdc",
+  "config": {
+    "connector.class": "PostgresCdcSourceV2",
+    "name": "shipper-postgres-cdc",
+
+    "cloud.environment": "prod",
+    "cloud.provider":    "aws",
+
+    "kafka.auth.mode":          "SERVICE_ACCOUNT",
+    "kafka.service.account.id": "__CC_SERVICE_ACCOUNT_ID__",
+    "kafka.endpoint":           "__CC_KAFKA_ENDPOINT__",
+    "kafka.region":             "__CC_KAFKA_REGION__",
+
+    "database.hostname": "__PG_HOST__",
+    "database.port":     "__PG_PORT__",
+    "database.user":     "__PG_USER__",
+    "database.password": "__PG_PASSWORD__",
+    "database.dbname":   "shipper",
+
+    "publication.name":   "shipper_pub",
+    "table.include.list": "public.retailers,public.customers,public.packages,public.orders",
+    "topic.prefix":       "shipper",
+    "snapshot.mode":      "initial",
+
+    "decimal.handling.mode": "string",
+
+    "output.data.format": "JSON",
+    "output.key.format":  "JSON",
+
+    "tasks.max": "1"
+  }
+}

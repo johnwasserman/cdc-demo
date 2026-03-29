@@ -1,0 +1,3 @@
+# Secret files — never commit real credentials
+.env
+license.env

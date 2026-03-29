@@ -1,0 +1,299 @@
+{
+  "generators": [
+    {
+      "name": "retailers",
+      "table": "retailers",
+      "row": {
+        "retailer_id": { "_gen": "uuid", "pgHint": "uuid primary key" },
+        "business_name": { "_gen": "string", "expr": "#{Company.name}" },
+        "email": { "_gen": "string", "expr": "#{Internet.emailAddress}" },
+        "phone": { "_gen": "string", "expr": "#{PhoneNumber.phoneNumber}" },
+        "warehouse_street": { "_gen": "string", "expr": "#{Address.streetAddress}" },
+        "warehouse_city": { "_gen": "string", "expr": "#{Address.city}" },
+        "warehouse_state": { "_gen": "string", "expr": "#{Address.stateAbbr}" },
+        "warehouse_zip": { "_gen": "string", "expr": "#{Address.zipCode}" },
+        "warehouse_country": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 7, "value": "US" },
+            { "weight": 1, "value": "CA" },
+            { "weight": 1, "value": "GB" },
+            { "weight": 1, "value": "DE" }
+          ]
+        },
+        "created_at": {
+          "_gen": "now",
+          "pgHint": "timestamptz",
+          "serialize": { "type": "postgresTimestamp" }
+        }
+      },
+      "localConfigs": {
+        "maxEvents": 500,
+        "throttleMs": 50
+      }
+    },
+
+    {
+      "name": "customers",
+      "table": "customers",
+      "row": {
+        "customer_id": { "_gen": "uuid", "pgHint": "uuid primary key" },
+        "customer_number": { "_gen": "sequentialInteger" },
+        "name": { "_gen": "string", "expr": "#{Name.fullName}" },
+        "email": { "_gen": "string", "expr": "#{Internet.emailAddress}" },
+        "phone": { "_gen": "string", "expr": "#{PhoneNumber.phoneNumber}" },
+        "street": { "_gen": "string", "expr": "#{Address.streetAddress}" },
+        "city": { "_gen": "string", "expr": "#{Address.city}" },
+        "state": { "_gen": "string", "expr": "#{Address.stateAbbr}" },
+        "zip": { "_gen": "string", "expr": "#{Address.zipCode}" },
+        "country": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 8, "value": "US" },
+            { "weight": 1, "value": "CA" },
+            { "weight": 1, "value": "GB" }
+          ]
+        },
+        "created_at": {
+          "_gen": "now",
+          "pgHint": "timestamptz",
+          "serialize": { "type": "postgresTimestamp" }
+        }
+      },
+      "localConfigs": {
+        "throttleMs": {
+          "_gen": "uniformDistribution",
+          "bounds": [2, 4]
+        }
+      }
+    },
+
+    {
+      "name": "packages",
+      "table": "packages",
+      "row": {
+        "package_id": { "_gen": "uuid", "pgHint": "uuid primary key" },
+        "retailer_id": {
+          "_gen": "lookup",
+          "table": "retailers",
+          "path": ["row", "retailer_id"],
+          "pgHint": "uuid"
+        },
+        "weight_lbs": {
+          "_gen": "uniformDistribution",
+          "bounds": [0.5, 50.0],
+          "decimals": 2
+        },
+        "length_in": {
+          "_gen": "uniformDistribution",
+          "bounds": [6.0, 36.0],
+          "decimals": 1
+        },
+        "width_in": {
+          "_gen": "uniformDistribution",
+          "bounds": [4.0, 24.0],
+          "decimals": 1
+        },
+        "height_in": {
+          "_gen": "uniformDistribution",
+          "bounds": [3.0, 18.0],
+          "decimals": 1
+        },
+        "created_at": {
+          "_gen": "now",
+          "pgHint": "timestamptz",
+          "serialize": { "type": "postgresTimestamp" }
+        }
+      },
+      "localConfigs": {
+        "throttleMs": {
+          "_gen": "uniformDistribution",
+          "bounds": [2, 4]
+        }
+      }
+    },
+
+    {
+      "name": "orders",
+      "table": "orders",
+      "fork": {
+        "key": { "_gen": "uuid" },
+        "maxForks": 200,
+        "keepAlive": true,
+        "stagger": { "ms": 500 }
+      },
+      "row": {
+        "order_id": { "_gen": "var", "var": "forkKey", "pgHint": "uuid primary key" },
+        "order_number": { "_gen": "sequentialInteger" },
+        "retailer_id": {
+          "_gen": "lookup",
+          "table": "retailers",
+          "path": ["row", "retailer_id"],
+          "pgHint": "uuid"
+        },
+        "customer_id": {
+          "_gen": "lookup",
+          "table": "customers",
+          "path": ["row", "customer_id"],
+          "pgHint": "uuid"
+        },
+        "package_id": {
+          "_gen": "lookup",
+          "table": "packages",
+          "path": ["row", "package_id"],
+          "pgHint": "uuid"
+        },
+        "priority": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 6, "value": "standard" },
+            { "weight": 3, "value": "express" },
+            { "weight": 1, "value": "overnight" }
+          ]
+        },
+        "status": "label_created",
+        "created_at": {
+          "_gen": "now",
+          "pgHint": "timestamptz",
+          "serialize": { "type": "postgresTimestamp" }
+        },
+        "updated_at": {
+          "_gen": "now",
+          "pgHint": "timestamptz",
+          "serialize": { "type": "postgresTimestamp" }
+        }
+      },
+      "stateMachine": {
+        "_gen": "stateMachine",
+        "initial": "label_created",
+        "transitions": {
+          "label_created": "package_collected",
+          "package_collected": "in_transit",
+          "in_transit": {
+            "_gen": "weightedOneOf",
+            "choices": [
+              { "weight": 8, "value": "out_for_delivery" },
+              { "weight": 2, "value": "in_transit" }
+            ]
+          },
+          "out_for_delivery": "delivered",
+          "delivered": null
+        },
+        "states": {
+          "label_created": {
+            "row": {
+              "status": "label_created"
+            },
+            "localConfigs": {
+              "throttleMs": {
+                "_gen": "uniformDistribution",
+                "bounds": [120000, 360000]
+              }
+            }
+          },
+          "package_collected": {
+            "op": "update",
+            "where": {
+              "order_id": { "_gen": "var", "var": "forkKey" }
+            },
+            "row": {
+              "status": "package_collected",
+              "updated_at": {
+                "_gen": "now",
+                "serialize": { "type": "postgresTimestamp" }
+              }
+            },
+            "localConfigs": {
+              "throttleMs": {
+                "_gen": "uniformDistribution",
+                "bounds": [900000, 2700000]
+              }
+            }
+          },
+          "in_transit": {
+            "op": "update",
+            "where": {
+              "order_id": { "_gen": "var", "var": "forkKey" }
+            },
+            "row": {
+              "status": "in_transit",
+              "updated_at": {
+                "_gen": "now",
+                "serialize": { "type": "postgresTimestamp" }
+              }
+            },
+            "localConfigs": {
+              "throttleMs": {
+                "_gen": "uniformDistribution",
+                "bounds": [1800000, 5400000]
+              }
+            }
+          },
+          "out_for_delivery": {
+            "op": "update",
+            "where": {
+              "order_id": { "_gen": "var", "var": "forkKey" }
+            },
+            "row": {
+              "status": "out_for_delivery",
+              "updated_at": {
+                "_gen": "now",
+                "serialize": { "type": "postgresTimestamp" }
+              }
+            },
+            "localConfigs": {
+              "throttleMs": {
+                "_gen": "uniformDistribution",
+                "bounds": [600000, 1800000]
+              }
+            }
+          },
+          "delivered": {
+            "op": "update",
+            "where": {
+              "order_id": { "_gen": "var", "var": "forkKey" }
+            },
+            "row": {
+              "status": "delivered",
+              "updated_at": {
+                "_gen": "now",
+                "serialize": { "type": "postgresTimestamp" }
+              }
+            },
+            "localConfigs": {
+              "throttleMs": 1000
+            }
+          }
+        }
+      },
+      "localConfigs": {
+        "throttleMs": 1000
+      }
+    }
+  ],
+
+  "schedule": {
+    "stages": [
+      {
+        "generators": ["retailers"]
+      },
+      {
+        "generators": ["customers", "packages", "orders"]
+      }
+    ]
+  },
+
+  "connections": {
+    "shipper-pg": {
+      "kind": "postgres",
+      "tablePolicy": "manual",
+      "connectionConfigs": {
+        "host": { "_gen": "env", "var": "PG_HOST" },
+        "port": 5432,
+        "username": { "_gen": "env", "var": "PG_USER" },
+        "password": { "_gen": "env", "var": "PG_PASSWORD", "mask": true },
+        "db": { "_gen": "env", "var": "PG_DB" }
+      }
+    }
+  }
+}
